@@ -923,6 +923,56 @@ func image_to_svg(source_image: Image) -> String:
 	return xml
 
 
+func export_spriteframes_resource(project := Global.current_project) -> void:
+	# Export spritesheet first.
+	_export_spritesheets_per_tag(project)
+	var profile := project.export_profile
+	var root_path := profile.directory_path.path_join(profile.file_name)
+	# Then, export the SpriteFrames resource.
+	var spriteframes := SpriteFrames.new()
+	for tag in project.animation_tags:
+		spriteframes.add_animation(tag.name)
+		spriteframes.set_animation_speed(tag.name, project.fps)
+		var sheet_path := root_path + profile.separator_character + tag.name + ".png"
+		var rel_sheet_path := profile.file_name + profile.separator_character + tag.name + ".png"
+		var sheet_img := Image.load_from_file(sheet_path)
+		var sheet_atlas := ImageTexture.create_from_image(sheet_img)
+		# This line is needed in order for the image to be
+		# referenced as an external resource, and not be bundled
+		# in the SpriteFrames file, which would result in the
+		# file size being massive.
+		sheet_atlas.resource_path = rel_sheet_path
+		for i in tag.get_size():
+			var atlas_texture := AtlasTexture.new()
+			atlas_texture.atlas = sheet_atlas
+			atlas_texture.region = Rect2i(i * project.size.x, 0, project.size.x, project.size.y)
+			var frame := project.frames[tag.from + i - 1]
+			var duration := frame.get_duration_in_seconds(project.fps)
+			spriteframes.add_frame(tag.name, atlas_texture, duration)
+	var sf_path := root_path + ".tres"
+	ResourceSaver.save(spriteframes, sf_path)
+
+
+func _export_spritesheets_per_tag(project := Global.current_project) -> void:
+	var profile := project.export_profile
+	var file_format := profile.file_format
+	var tab := profile.current_tab
+	var orientation := profile.orientation
+	var sheet_tags_as_separate_files := profile.sheet_tags_as_separate_files
+
+	profile.file_format = FileFormat.PNG
+	profile.current_tab = ExportTab.SPRITESHEET
+	profile.orientation = Orientation.TAGS_BY_ROW
+	profile.sheet_tags_as_separate_files = true
+
+	external_export(project)
+
+	profile.file_format = file_format
+	profile.current_tab = tab
+	profile.orientation = orientation
+	profile.sheet_tags_as_separate_files = sheet_tags_as_separate_files
+
+
 func _increase_export_progress(export_dialog: Node) -> void:
 	export_progress += export_progress_fraction
 	export_dialog.set_export_progress_bar(export_progress)
@@ -1028,12 +1078,8 @@ func _create_export_path(
 	if not frame_tag_and_start_id.is_empty():
 		var frame_tag: String = frame_tag_and_start_id[0]
 		var start_id: int = frame_tag_and_start_id[1]
-		# Remove unallowed characters in frame tag directory
-		var regex := RegEx.new()
-		regex.compile("[^a-zA-Z0-9_]+")
-		var frame_tag_dir := regex.sub(frame_tag, "", true)
 		if export_profile.include_tag_in_filename or export_profile.sheet_tags_as_separate_files:
-			path_extras += separator_character + frame_tag_dir
+			path_extras += separator_character + frame_tag
 			if export_profile.current_tab == ExportTab.IMAGE:
 				# (actual_frame_index - start_id + 2) makes frames id to start from 1
 				var tag_frame_number := str(actual_frame_index - start_id + 2).pad_zeros(
@@ -1041,6 +1087,10 @@ func _create_export_path(
 				)
 				path_extras += separator_character + tag_frame_number
 		if export_profile.new_dir_for_each_frame_tag:
+			# Remove unallowed characters in frame tag directory.
+			var regex := RegEx.new()
+			regex.compile("[^a-zA-Z0-9_]+")
+			var frame_tag_dir := regex.sub(frame_tag, "", true)
 			var directory_path := export_profile.directory_path
 			if not frame_tag_dir.is_empty():
 				directory_path = directory_path.path_join(frame_tag_dir)
