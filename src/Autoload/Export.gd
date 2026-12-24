@@ -930,6 +930,8 @@ func export_spriteframes_resource(project := Global.current_project) -> void:
 	var root_path := profile.directory_path.path_join(profile.file_name)
 	# Then, export the SpriteFrames resource.
 	var spriteframes := SpriteFrames.new()
+	if not project.user_data.is_empty():
+		spriteframes.set_meta(&"_pxo_meta", project.user_data)
 	for tag in project.animation_tags:
 		spriteframes.add_animation(tag.name)
 		spriteframes.set_animation_speed(tag.name, project.fps)
@@ -947,10 +949,70 @@ func export_spriteframes_resource(project := Global.current_project) -> void:
 			atlas_texture.atlas = sheet_atlas
 			atlas_texture.region = Rect2i(i * project.size.x, 0, project.size.x, project.size.y)
 			var frame := project.frames[tag.from + i - 1]
+			if not frame.user_data.is_empty():
+				atlas_texture.set_meta(&"_pxo_meta", frame.user_data)
 			var duration := frame.get_duration_in_seconds(project.fps)
 			spriteframes.add_frame(tag.name, atlas_texture, duration)
 	var sf_path := root_path + ".tres"
 	ResourceSaver.save(spriteframes, sf_path)
+
+
+func export_sprite_with_animation_player(project := Global.current_project) -> void:
+	# Export spritesheet first.
+	_export_spritesheets_per_tag(project)
+	var profile := project.export_profile
+	var root_path := profile.directory_path.path_join(profile.file_name)
+
+	var sprite := Sprite2D.new()
+	if not project.user_data.is_empty():
+		sprite.set_meta(&"_pxo_meta", project.user_data)
+	var animation_player := AnimationPlayer.new()
+	animation_player.name = "AnimationPlayer"
+	var animation_library := AnimationLibrary.new()
+	animation_player.add_animation_library(&"pxo_anim_library", animation_library)
+	for tag in project.animation_tags:
+		var sheet_path := root_path + profile.separator_character + tag.name + ".png"
+		var rel_sheet_path := profile.file_name + profile.separator_character + tag.name + ".png"
+		var sheet_img := Image.load_from_file(sheet_path)
+		var sheet_atlas := ImageTexture.create_from_image(sheet_img)
+		# This line is needed in order for the image to be
+		# referenced as an external resource, and not be bundled
+		# in the scene file, which would result in the
+		# file size being massive.
+		sheet_atlas.resource_path = rel_sheet_path
+
+		var animation := Animation.new()
+		animation.length = tag.get_duration(project)
+		animation_library.add_animation(tag.name, animation)
+
+		var texture_track_idx := animation.add_track(Animation.TYPE_VALUE)
+		animation.value_track_set_update_mode(texture_track_idx, Animation.UPDATE_DISCRETE)
+		animation.track_set_path(texture_track_idx, ^".:texture")
+		animation.track_insert_key(texture_track_idx, 0.0, sheet_atlas)
+
+		var hframes_track_idx := animation.add_track(Animation.TYPE_VALUE)
+		animation.value_track_set_update_mode(hframes_track_idx, Animation.UPDATE_DISCRETE)
+		animation.track_set_path(hframes_track_idx, ^".:hframes")
+		animation.track_insert_key(hframes_track_idx, 0.0, tag.get_size())
+
+		var frame_track_idx := animation.add_track(Animation.TYPE_VALUE)
+		animation.value_track_set_update_mode(frame_track_idx, Animation.UPDATE_DISCRETE)
+		animation.track_set_path(frame_track_idx, ^".:frame")
+		animation.track_insert_key(frame_track_idx, 0.0, 0)
+
+		var total_duration := 0.0
+		for i in range(1, tag.get_size()):
+			var prev_frame := project.frames[tag.from + i - 2]
+			var duration := prev_frame.get_duration_in_seconds(project.fps)
+			total_duration += duration
+			animation.track_insert_key(frame_track_idx, total_duration, i)
+	sprite.add_child(animation_player)
+	animation_player.owner = sprite
+	var packed_scene := PackedScene.new()
+	packed_scene.pack(sprite)
+	var tscn_path := root_path + ".tscn"
+	ResourceSaver.save(packed_scene, tscn_path)
+	sprite.queue_free()
 
 
 func _export_spritesheets_per_tag(project := Global.current_project) -> void:

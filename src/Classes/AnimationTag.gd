@@ -79,6 +79,14 @@ func frames_array() -> Array:
 	return range(from - 1, to)
 
 
+func get_duration(project: Project) -> float:
+	var duration := 0.0
+	for frame_index in frames_array():
+		var frame := project.frames[frame_index]
+		duration += frame.get_duration_in_seconds(project.fps)
+	return duration
+
+
 func get_position() -> Vector2:
 	var tag_base_size: int = Global.animation_timeline.cel_size + CEL_SEPARATION
 	return Vector2((from - 1) * tag_base_size + 1, 1)
